@@ -11,6 +11,7 @@ function App() {
   useKeyboard({
     onTogglePlayPause: reader.togglePlayPause,
     onReset: reader.reset,
+    onGoBack: reader.goBack,
   });
 
   const isRunning = reader.status === 'playing' || reader.status === 'paused';
@@ -19,7 +20,7 @@ function App() {
     <div className="min-h-screen p-8">
       <div className="mx-auto max-w-6xl">
         {/* Header */}
-        <header className="mb-8">
+        <header className="mb-6">
           <p className="text-xs uppercase tracking-widest text-[var(--color-text-muted)]">
             Reading Comprehension Trainer
           </p>
@@ -32,32 +33,39 @@ function App() {
           </p>
         </header>
 
-        {/* Main content */}
-        <div className="grid gap-8 lg:grid-cols-2">
-          {/* Left panel - Text input */}
-          <div className="flex flex-col gap-6">
+        {/* Word Display - Full width at top */}
+        <div className="mb-8">
+          <WordDisplay
+            chunk={reader.currentChunk}
+            chunkSize={reader.chunkSize}
+            totalWords={reader.totalWords}
+            progress={reader.progress}
+            onChunkSizeChange={reader.setChunkSize}
+          />
+        </div>
+
+        {/* Bottom section: Text input, Controls, Speed gauge */}
+        <div className="grid gap-8 lg:grid-cols-3">
+          {/* Text input - takes 2 columns */}
+          <div className="lg:col-span-2">
             <TextInput
               onTextChange={reader.setText}
               wordCount={reader.totalWords}
               disabled={isRunning}
             />
+          </div>
+
+          {/* Right column: Speed gauge + Controls */}
+          <div className="flex flex-col gap-6">
+            <SpeedGauge wpm={reader.wpm} onWpmChange={reader.setWpm} />
             <Controls
               status={reader.status}
               onStart={reader.start}
               onPause={reader.pause}
               onReset={reader.reset}
+              onGoBack={reader.goBack}
               disabled={reader.totalWords === 0}
             />
-          </div>
-
-          {/* Right panel - Display */}
-          <div className="flex flex-col gap-8">
-            <WordDisplay
-              word={reader.currentWord}
-              totalWords={reader.totalWords}
-              progress={reader.progress}
-            />
-            <SpeedGauge wpm={reader.wpm} onWpmChange={reader.setWpm} />
           </div>
         </div>
       </div>

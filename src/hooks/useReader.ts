@@ -1,18 +1,21 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import type { ReaderState } from '../types';
-import { parseText } from '../utils/textParser';
+import type { ReaderState, ChunkSize } from '../types';
+import { parseText, findSentenceStarts, findPreviousSentenceStart } from '../utils/textParser';
 
 const DEFAULT_WPM = 300;
+const DEFAULT_CHUNK_SIZE: ChunkSize = 1;
 
 interface UseReaderReturn extends ReaderState {
   setText: (text: string) => void;
   setWpm: (wpm: number) => void;
+  setChunkSize: (size: ChunkSize) => void;
   start: () => void;
   pause: () => void;
   reset: () => void;
   togglePlayPause: () => void;
+  goBack: (sentences?: number) => void;
   progress: number;
-  currentWord: string;
+  currentChunk: string[];
 }
 
 export function useReader(): UseReaderReturn {
@@ -22,6 +25,8 @@ export function useReader(): UseReaderReturn {
     currentIndex: 0,
     wpm: DEFAULT_WPM,
     totalWords: 0,
+    chunkSize: DEFAULT_CHUNK_SIZE,
+    sentenceStarts: [],
   });
 
   const timerRef = useRef<number | null>(null);
@@ -36,34 +41,44 @@ export function useReader(): UseReaderReturn {
   const setText = useCallback((text: string) => {
     clearTimer();
     const words = parseText(text);
-    setState({
-      status: words.length > 0 ? 'idle' : 'idle',
+    const sentenceStarts = findSentenceStarts(words);
+    setState((prev) => ({
+      status: 'idle',
       words,
       currentIndex: 0,
-      wpm: DEFAULT_WPM,
+      wpm: prev.wpm,
       totalWords: words.length,
-    });
+      chunkSize: prev.chunkSize,
+      sentenceStarts,
+    }));
   }, [clearTimer]);
 
   const setWpm = useCallback((wpm: number) => {
     setState((prev) => ({ ...prev, wpm: Math.max(100, Math.min(1000, wpm)) }));
   }, []);
 
+  const setChunkSize = useCallback((chunkSize: ChunkSize) => {
+    setState((prev) => ({ ...prev, chunkSize }));
+  }, []);
+
   const advance = useCallback(() => {
     setState((prev) => {
-      if (prev.currentIndex >= prev.totalWords - 1) {
-        return { ...prev, status: 'finished' };
+      const nextIndex = prev.currentIndex + prev.chunkSize;
+      if (nextIndex >= prev.totalWords) {
+        return { ...prev, status: 'finished', currentIndex: prev.totalWords - 1 };
       }
-      return { ...prev, currentIndex: prev.currentIndex + 1 };
+      return { ...prev, currentIndex: nextIndex };
     });
   }, []);
 
   const scheduleNext = useCallback(() => {
+    // Adjust timing based on chunk size - more words need more time
     const msPerWord = 60000 / state.wpm;
+    const chunkTime = msPerWord * state.chunkSize;
     timerRef.current = window.setTimeout(() => {
       advance();
-    }, msPerWord);
-  }, [state.wpm, advance]);
+    }, chunkTime);
+  }, [state.wpm, state.chunkSize, advance]);
 
   useEffect(() => {
     if (state.status === 'playing' && state.currentIndex < state.totalWords) {
@@ -87,6 +102,18 @@ export function useReader(): UseReaderReturn {
     setState((prev) => ({ ...prev, status: 'idle', currentIndex: 0 }));
   }, [clearTimer]);
 
+  const goBack = useCallback((sentences: number = 1) => {
+    clearTimer();
+    setState((prev) => {
+      const newIndex = findPreviousSentenceStart(
+        prev.sentenceStarts,
+        prev.currentIndex,
+        sentences
+      );
+      return { ...prev, currentIndex: newIndex, status: 'paused' };
+    });
+  }, [clearTimer]);
+
   const togglePlayPause = useCallback(() => {
     if (state.status === 'playing') {
       pause();
@@ -102,17 +129,23 @@ export function useReader(): UseReaderReturn {
     ? Math.round((state.currentIndex / state.totalWords) * 100)
     : 0;
 
-  const currentWord = state.words[state.currentIndex] || '';
+  // Get current chunk of words
+  const currentChunk: string[] = [];
+  for (let i = 0; i < state.chunkSize && state.currentIndex + i < state.totalWords; i++) {
+    currentChunk.push(state.words[state.currentIndex + i] || '');
+  }
 
   return {
     ...state,
     setText,
     setWpm,
+    setChunkSize,
     start,
     pause,
     reset,
     togglePlayPause,
+    goBack,
     progress,
-    currentWord,
+    currentChunk,
   };
 }
